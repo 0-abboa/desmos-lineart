@@ -106,6 +106,9 @@ function drawToCanvas() {
   const ctx = c.getContext('2d');
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
+  // Transparent pixels are often stored as black, so flatten onto white first.
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, w, h);
   ctx.drawImage(img, 0, 0, w, h);
   return { ctx, w, h };
 }
