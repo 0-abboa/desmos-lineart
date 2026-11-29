@@ -288,7 +288,7 @@ function renderPolygons(shapes, palette, gw, gh) {
   const { W, H, sc, ox, oy } = viewport(gw, gh);
   const X = x => (ox + x*sc).toFixed(1);
   const Y = y => (oy + y*sc).toFixed(1);
-  let html = `<rect width="${W}" height="${H}" fill="#fff"/>`;
+  let html = `<rect width="${W}" height="${H}" fill="${lastBgColor}"/>`;
   for (const s of shapes) {
     const col = paletteColor(palette, s.layer);
     const d = s.pts.map(([x, y], i) => `${i ? 'L' : 'M'}${X(x)} ${Y(y)}`).join('') + 'Z';
