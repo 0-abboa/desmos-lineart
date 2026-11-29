@@ -27,11 +27,14 @@
       <option value="auto">Auto (recommended)</option>
       <option value="line">Single-line art</option>
       <option value="vector">Outline trace</option>
+      <option value="palette">Six colours (Desmos dither)</option>
     </select>
   </label>
 
   <label>Resolution <span id="resV"></span>
     <input type="range" id="res" min="300" max="900" step="20" value="700"></label>
+  <label>Pixels across <span id="palWV"></span>
+    <input type="range" id="palW" min="40" max="200" step="2" value="110"></label>
 
   <h4>Single-line</h4>
   <label>Softness (sigma) <span id="sigmaV"></span>
@@ -72,11 +75,12 @@
 
 <script src="imagetracer.js"></script>
 <script src="skeleton.js"></script>
+<script src="dither.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 let img = null, lastArt = null, lastExport = null, lastBgColor = 'rgb(255,255,255)';
 
-const SHOWN = ['res','sigma','tau','cleanup','lwLine','colors','simplify','blur','lwVec'];
+const SHOWN = ['res','palW','sigma','tau','cleanup','lwLine','colors','simplify','blur','lwVec'];
 SHOWN.forEach(id => {
   const show = () => { const v = $(id + 'V'); if (v) v.textContent = $(id).value; };
   $(id).addEventListener('input', show); show();
@@ -441,7 +445,9 @@ $('draw').addEventListener('click', () => {
       const kind = chosen === 'auto' ? classify(ctx, w, h) : (chosen === 'line' ? 'sketch' : 'photo');
 
       let summary;
-      if (chosen === 'vector' || (chosen === 'auto' && kind === 'photo')) {
+      if (chosen === 'palette') {
+        summary = runPalette();
+      } else if (chosen === 'vector' || (chosen === 'auto' && kind === 'photo')) {
         summary = runVector(ctx, w, h);
       } else {
         summary = runLine(ctx, w, h, kind);
@@ -479,8 +485,21 @@ $('save').addEventListener('click', () => {
 });
 
 $('desmos').addEventListener('click', () => {
+  if (lastArt && lastArt.kind === 'grid') {
+    const { exprs, legend } = buildGridExpressions(lastArt.rects, lastArt.gridW, lastArt.gridH);
+    lastExport = { exprs, legend };
+    $('desmosOut').value = exprs.join('\n');
+    $('desmosWrap').hidden = false;
+    const cells = legend.reduce((t, l) => t + l.n, 0);
+    $('desmosInfo').innerHTML =
+      `${exprs.length} expressions, one per colour (${cells} blocks). Set each expression's colour to the matching swatch.<br>` +
+      legend.map((l, i) => `${i + 1}. ${l.label}: ${l.n} blocks ` +
+        `<span style="display:inline-block;width:10px;height:10px;background:${l.color};border:1px solid #888;vertical-align:-1px"></span> ${l.color}`).join('<br>');
+    $('info').textContent = 'Desmos export ready.';
+    return;
+  }
   if (!lastArt || lastArt.kind !== 'poly' || !lastArt.shapes.length) {
-    $('info').textContent = 'Desmos export needs filled regions. Choose Outline trace (or Auto on a photo), then Draw.';
+    $('info').textContent = 'Desmos export needs filled regions. Choose Six colours, Outline trace (or Auto on a photo), then Draw.';
     return;
   }
   const { exprs, legend } = buildDesmosExpressions(lastArt.shapes, lastArt.palette, lastArt.gridW, lastArt.gridH);
@@ -534,6 +553,45 @@ function redraw() {
   if (!lastArt) return;
   if (lastArt.kind === 'line') renderLines(lastArt.lines, lastArt.gridW, lastArt.gridH, lastArt.lw);
   else if (lastArt.kind === 'poly') renderPolygons(lastArt.shapes, lastArt.palette, lastArt.gridW, lastArt.gridH);
+  else if (lastArt.kind === 'grid') renderGrid(lastArt.rects, lastArt.palette, lastArt.gridW, lastArt.gridH);
+}
+
+// Six-colour dither: draw the cells as filled rectangles, back to front.
+function renderGrid(rects, palette, gw, gh) {
+  const { W, H, sc, ox, oy } = viewport(gw, gh);
+  $('svg').setAttribute('viewBox', `0 0 ${W} ${H}`);
+  let html = `<rect width="${W}" height="${H}" fill="#fff"/><g transform="translate(${ox.toFixed(2)},${oy.toFixed(2)}) scale(${sc.toFixed(4)})">`;
+  rects.forEach((list, k) => {
+    if (!list.length) return;
+    const fill = palette[k];
+    html += `<g fill="${fill}" stroke="${fill}" stroke-width="0.15">`;
+    for (const r of list) html += `<rect x="${r.x0}" y="${r.y0}" width="${r.x1 - r.x0}" height="${r.y1 - r.y0}"/>`;
+    html += '</g>';
+  });
+  html += '</g>';
+  $('svg').innerHTML = html;
+}
+
+// Pixels are sampled at palW across, then dithered to the six Desmos colours.
+function runPalette() {
+  const w = +$('palW').value;
+  const h = Math.max(8, Math.round(img.height * (w / img.width)));
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(img, 0, 0, w, h);
+  const px = ctx.getImageData(0, 0, w, h).data;
+  const res = ditherPalette(px, w, h, { sigma: 1.2 });
+  const rects = gridRects(res.idx, w, h, PALETTE_HEX.length);
+  lastArt = { kind: 'grid', rects, palette: PALETTE_HEX, gridW: w, gridH: h };
+  renderGrid(rects, PALETTE_HEX, w, h);
+  const blocks = rects.reduce((t, l) => t + l.length, 0);
+  const scoreTxt = res.scores.map(x => `${x.name} ${x.score.toExponential(2)}`).join('; ');
+  return `${blocks} blocks, ${w}x${h}, best: ${res.method} (${scoreTxt})`;
 }
 
 let rt;
