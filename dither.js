@@ -8,8 +8,11 @@
 //    rectangles so the Desmos export stays small.
 
 // Desmos' own colour presets, in swatch order (red, blue, green, orange, purple, black).
-const PALETTE_HEX = ['#c74440', '#2d70b3', '#388c46', '#fa7e19', '#6042a6', '#000000'];
-const PALETTE_NAME = ['Red', 'Blue', 'Green', 'Orange', 'Purple', 'Black'];
+// Index 6 is paper white: the dither uses it for light areas, and the Desmos
+// export skips it so those areas stay blank (the background shows through).
+const PAPER_INDEX = 6;
+const PALETTE_HEX = ['#c74440', '#2d70b3', '#388c46', '#fa7e19', '#6042a6', '#000000', '#ffffff'];
+const PALETTE_NAME = ['Red', 'Blue', 'Green', 'Orange', 'Purple', 'Black', 'Paper (blank)'];
 
 function hexToRgb(h) {
   return [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16));
@@ -289,7 +292,7 @@ function buildGridExpressions(rects, gw, gh) {
   const exprs = [];
   const legend = [];
   rects.forEach((list, k) => {
-    if (!list.length) return;
+    if (!list.length || k === PAPER_INDEX) return;
     const polys = list.map(r => {
       const X0 = r.x0 * sc - pad * sc, X1 = r.x1 * sc + pad * sc;
       const Y0 = (gh - r.y1) * sc - pad * sc, Y1 = (gh - r.y0) * sc + pad * sc;
